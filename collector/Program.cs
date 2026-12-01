@@ -332,10 +332,13 @@ sealed class Tracker(int port)
     public static string? Forced;
     double _holdFps; bool _held;
 
+    const string WallpaperEngineAppId = "431960";
+
     static readonly string[] BuiltInIgnore =
     [
         "explorer", "dwm", "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "discord", "teams", "ms-teams",
         "olk", "outlook", "code", "devenv", "claude", "wallpaper32", "wallpaper64", "wallpaperservice32", "webwallpaper32", "ui32",
+        "wallpaperservice64", "webwallpaper64", "edgewallpaper64", "wallpaperui",
         "vlc", "mpc-hc64", "mpc-be64", "potplayermini64", "spotify", "deezer", "obs64", "steamwebhelper", "steam", "epicgameslauncher",
         "epicwebhelper", "battle.net", "eadesktop", "eabackgroundservice", "upc", "galaxyclient", "xboxpcapp", "gamingservices",
         "powerpnt", "mstsc", "msrdc", "applicationframehost", "searchhost", "startmenuexperiencehost", "shellexperiencehost",
@@ -423,7 +426,7 @@ sealed class Tracker(int port)
             }
             // programs added to the ignore list later leave the history too
             int before = _hist.Count;
-            _hist.RemoveAll(s => _ignore.Contains(s.exe));
+            _hist.RemoveAll(s => _ignore.Contains(s.exe) || s.appid == WallpaperEngineAppId);
             if (before != _hist.Count) Program.Log($"history: removed {before - _hist.Count} sessions of ignored programs");
             SaveHistory();
         }
@@ -464,7 +467,7 @@ sealed class Tracker(int port)
             bool? storeGame = null; bool packaged = false;
             if (!_include.Contains(exe) && PackageFamily(fg) is { } pfn) { packaged = true; storeGame = IsStoreGame(pfn); }
             bool candidate = packaged ? storeGame == true : (lib || _include.Contains(exe) || (_game == null && IsFullscreen(hwnd)));
-            if (path != "" && !_ignore.Contains(exe) && candidate)
+            if (path != "" && !_ignore.Contains(exe) && !IsWallpaperEnginePath(path) && candidate)
             {
                 if (_game != null) EndSession(now);
                 StartSession(fg, path, exe, now);
@@ -647,6 +650,10 @@ sealed class Tracker(int port)
         }
         catch (Exception ex) { if (Program.ConsoleOn) Program.Log("push: " + ex.Message); }
     }
+
+    // Steam's game-folder check also matches Wallpaper Engine and its renderer helpers.
+    static bool IsWallpaperEnginePath(string path) =>
+        path.Contains(@"\steamapps\common\wallpaper_engine\", StringComparison.OrdinalIgnoreCase);
 
     // ---- process / window
     (string path, bool lib, string exe) Inspect(int pid)
