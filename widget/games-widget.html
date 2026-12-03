@@ -68,7 +68,7 @@ var TX = {
   todayAt: ['today ', 'hoje '], yest: ['yesterday ', 'ontem ']
 };
 function T(k) { return TX[k][PT ? 1 : 0]; }
-var G = null, S = null, lastKey = '';
+var G = null, S = null, lastKey = '', seenT = null, seenAt = 0;
 var nf1 = new Intl.NumberFormat(L, { maximumFractionDigits: 1 });
 function el(tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
 function hms(s) { s = Math.max(0, Math.floor(s)); var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return (h ? h + ':' : '') + (h && m < 10 ? '0' : '') + m + ':' + (x < 10 ? '0' : '') + x; }
@@ -144,8 +144,10 @@ function recentList(d) {
 function render(force) {
   var d = G && (G.data || G); var root = document.getElementById('root');
   if (!d) return;
-  var stale = d.on && Date.now() - d.t > 15000;
-  var key = JSON.stringify([d, S && S.pc, innerWidth, innerHeight]);
+  // age by when this device first saw d.t: d.t is the PC clock, which the phone clock may not match
+  if (d.t !== seenT) { seenT = d.t; seenAt = performance.now(); }
+  var stale = d.on && performance.now() - seenAt > 15000;
+  var key = JSON.stringify([d, stale, S && S.pc, innerWidth, innerHeight]);
   if (key === lastKey && !force) return; lastKey = key;
   root.replaceChildren();
   if (d.on && !stale) {
