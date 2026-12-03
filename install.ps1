@@ -92,7 +92,8 @@ Save-Settings $s
 "Games page added" + $(if ($NoRule) { '.' } else { ', with the rule that opens it while you play.' })
 
 # 3) FPS needs the "Performance Log Users" group (SID S-1-5-32-559)
-if (-not ((whoami /groups) -match 'S-1-5-32-559')) {
+# full path: a shell such as Git Bash puts its own "whoami" first in PATH
+if (-not ((& "$env:SystemRoot\System32\whoami.exe" /groups) -match 'S-1-5-32-559')) {
     Write-Warning ("This Windows user is not in the 'Performance Log Users' group, so FPS will be unavailable " +
         "(play time and hardware still work). An administrator can add it with:`n" +
         "    Add-LocalGroupMember -SID S-1-5-32-559 -Member $env:USERNAME`n" +
