@@ -4,7 +4,7 @@
 
 A **Games** page for [PhoneBox](https://github.com/ersinkoc/phonebox): while you play on your Windows PC, the phone on
 your desk shows the live FPS, frame time, 1% / 0.1% lows, a 2-minute FPS chart, the game's cover art, the session timer,
-today's play time and GPU / CPU / RAM load. When you are not playing it shows your recent sessions and the games you
+today's play time and GPU / CPU / RAM load, for the whole PC and for the game itself. When you are not playing it shows your recent sessions and the games you
 played most this week.
 
 ![Games tab while playing](docs/screenshot-en.png)
@@ -19,7 +19,8 @@ played most this week.
   hooked into the game, so anti-cheat systems are not involved. Works on any monitor and with any GPU.
 - **Knows what you are playing.** Steam (name, cover, total hours on Steam), Xbox / Game Pass (official name and art
   from the Microsoft Store catalog), Epic, GOG and plain `.exe` games.
-- **Play time.** Session timer, today's total, top games of the last 7 days, recent sessions with their average FPS.
+- **Play time.** Session timer, today's total, top games of the last 7 days, recent sessions with the
+  game's icon and average FPS.
 - **Opens itself.** A PhoneBox rule switches the phone to the Games tab when a game starts and back when it ends.
 - **Your lists.** Plain-text files to include or ignore programs and to add your own game folders.
 - **English and Portuguese**, following the phone's language.
@@ -90,8 +91,10 @@ game ──frames──▶ Windows ETW ──▶ PhoneBoxGamesTab.exe ──POST
 - `collector/`: the collector (C#, .NET 10, no NuGet packages). It opens a real-time ETW session named
   `PhoneBoxGamesTab-<user>`, counts `Present` events per process, and computes FPS from the intervals between frames.
 - `widget/games-widget.html`: the Custom HTML widget. It reads `phonebox.data.push.game` (from the collector) and
-  `phonebox.data.state.pc` (CPU, GPU and RAM from PhoneBox itself).
-- History (sessions of 1 minute or more) stays on your PC, in `%LOCALAPPDATA%\PhoneBoxGamesTab\history.json`.
+  `phonebox.data.state.pc` (CPU, GPU and RAM from PhoneBox itself). The game's own GPU use comes from Windows' "GPU
+  Engine" performance counters, the same ones Task Manager shows.
+- History (sessions of 1 minute or more) stays on your PC, in `%LOCALAPPDATA%\PhoneBoxGamesTab\history.json`,
+  and the small game icons for the recent list in `icons.json` next to it.
 
 Command-line options of `bin\PhoneBoxGamesTab.exe`: `--port <n>`, `--console` (prints the state every second),
 `--test` (prints the FPS of every process that draws, for 5 seconds), `--force <exe>` (treats that program as the game).
@@ -104,7 +107,7 @@ Everything runs on your PC and talks only to the PhoneBox agent on `127.0.0.1`, 
   package name (for example `Publisher.Game_abc123`) and your Windows display language and region (for example
   `market=BR&languages=pt-br`) to learn whether it is a game and to get its name and art in your language.
 - **Steam store** (`store.steampowered.com`): for Steam games, the collector sends the game's Steam app ID to get the
-  address of its cover image.
+  address of its cover image and, if Steam has not filled in the name yet (`appid_<n>`), the game's name.
 - **Cover images** are loaded by the phone from Steam's and Microsoft's image servers. A Steam cover's URL contains the
   game's Steam app ID, so Steam's image server can tell which game it is.
 
