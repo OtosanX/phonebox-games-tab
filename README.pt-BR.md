@@ -4,7 +4,7 @@
 
 Uma página **Games** para o [PhoneBox](https://github.com/ersinkoc/phonebox): enquanto você joga no PC com Windows, o
 celular na mesa mostra o FPS ao vivo, o tempo de quadro, 1% / 0,1% low, um gráfico de FPS de 2 minutos, a capa do jogo,
-o cronômetro da sessão, o tempo jogado hoje e o uso de GPU / CPU / RAM. Quando você não está jogando, mostra as sessões
+o cronômetro da sessão, o tempo jogado hoje e o uso de GPU / CPU / RAM, do PC inteiro e do próprio jogo. Quando você não está jogando, mostra as sessões
 recentes e os jogos mais jogados da semana.
 
 ![Aba Games durante o jogo](docs/screenshot-pt.png)
@@ -19,7 +19,8 @@ recentes e os jogos mais jogados da semana.
   FrameView. Nada é injetado no jogo, então anti-cheat não entra na história. Funciona em qualquer monitor e GPU.
 - **Sabe o que você está jogando.** Steam (nome, capa, horas totais na Steam), Xbox / Game Pass (nome e arte oficiais
   do catálogo da Microsoft Store), Epic, GOG e jogos `.exe` soltos.
-- **Tempo de jogo.** Cronômetro da sessão, total de hoje, mais jogados dos últimos 7 dias, sessões recentes com o FPS médio.
+- **Tempo de jogo.** Cronômetro da sessão, total de hoje, mais jogados dos últimos 7 dias, sessões recentes com o
+  ícone do jogo e o FPS médio.
 - **Abre sozinha.** Uma regra do PhoneBox leva o celular para a aba Games quando um jogo abre e volta quando ele fecha.
 - **Suas listas.** Arquivos de texto para incluir ou ignorar programas e para adicionar suas pastas de jogos.
 - **Português e inglês**, seguindo o idioma do celular.
@@ -71,6 +72,11 @@ A cada segundo o coletor olha a janela em primeiro plano. Esse programa vira o j
 6. Tela cheia: uma janela que cobre o monitor inteiro.
 
 Navegadores, Discord, Teams, Wallpaper Engine, launchers e programas parecidos já são ignorados por uma lista interna.
+O MuMu Player (`MuMuNxDevice`) conta como jogo sem configurar nada; coloque-o no `ignore.txt` para desligar isso.
+
+**Para não perder suas listas ao atualizar:** os três arquivos também podem ficar em `%LOCALAPPDATA%\PhoneBoxGamesTab`
+(crie-os lá). Baixar uma versão nova substitui os da pasta do projeto, mas nunca esses. Os dois lugares são lidos.
+
 Um item por linha, `#` começa um comentário, `.exe` é opcional. As listas são lidas quando o coletor inicia, então
 reinicie-o depois de editar:
 
@@ -90,8 +96,10 @@ jogo ──quadros──▶ ETW do Windows ──▶ PhoneBoxGamesTab.exe ──
 - `collector/`: o coletor (C#, .NET 10, sem pacotes NuGet). Abre uma sessão ETW em tempo real chamada
   `PhoneBoxGamesTab-<usuário>`, conta os eventos `Present` por processo e calcula o FPS pelos intervalos entre quadros.
 - `widget/games-widget.html`: o widget Custom HTML. Lê `phonebox.data.push.game` (do coletor) e `phonebox.data.state.pc`
-  (CPU, GPU e RAM do próprio PhoneBox).
-- O histórico (sessões de 1 minuto ou mais) fica no seu PC, em `%LOCALAPPDATA%\PhoneBoxGamesTab\history.json`.
+  (CPU, GPU e RAM do próprio PhoneBox). O uso da GPU pelo jogo vem dos contadores de desempenho "GPU Engine" do
+  Windows, os mesmos que o Gerenciador de Tarefas mostra.
+- O histórico (sessões de 1 minuto ou mais) fica no seu PC, em `%LOCALAPPDATA%\PhoneBoxGamesTab\history.json`,
+  e os ícones pequenos dos jogos da lista de recentes em `icons.json`, ao lado.
 
 Opções de linha de comando do `bin\PhoneBoxGamesTab.exe`: `--port <n>`, `--console` (mostra o estado a cada segundo),
 `--test` (mostra por 5 segundos o FPS de cada programa que desenha), `--force <exe>` (trata esse programa como o jogo).
@@ -104,7 +112,7 @@ Tudo roda no seu PC e conversa só com o agente do PhoneBox em `127.0.0.1`, exce
   do pacote do app (por exemplo `Editora.Jogo_abc123`) e o idioma e a região de exibição do Windows (por exemplo
   `market=BR&languages=pt-br`) para saber se é jogo e pegar o nome e a arte no seu idioma.
 - **Loja da Steam** (`store.steampowered.com`): para jogos da Steam, o coletor envia o app ID do jogo para pegar o
-  endereço da capa.
+  endereço da capa e, se a Steam ainda não preencheu o nome (`appid_<n>`), o nome do jogo.
 - **Capas** são carregadas pelo celular dos servidores de imagem da Steam e da Microsoft. O endereço de uma capa da
   Steam contém o app ID do jogo, então o servidor de imagens da Steam sabe qual é o jogo.
 

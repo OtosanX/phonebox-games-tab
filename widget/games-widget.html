@@ -35,6 +35,10 @@ body{box-sizing:border-box;padding:10px 14px;container-type:size;font-variant-nu
 .list{display:flex;flex-direction:column;gap:5px;overflow:hidden;min-height:0}
 .row{display:grid;grid-template-columns:1fr auto;gap:8px;font-size:12.5px;align-items:baseline}
 .row .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.th{grid-template-columns:auto 1fr auto;align-items:center}
+.thumb{width:22px;height:22px;border-radius:5px;background:#1b2130;display:grid;place-items:center;font-size:13px;overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.thumb img.art{object-fit:cover}
 .row .d{color:#8a94a3;white-space:nowrap}
 .wk{display:grid;grid-template-columns:minmax(0,1fr) 40% auto;gap:8px;align-items:center;font-size:12.5px}
 .wk .n{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -56,14 +60,86 @@ body{box-sizing:border-box;padding:10px 14px;container-type:size;font-variant-nu
   .has-game-picker .k{padding:4px 6px}
   .has-game-picker .meter{font-size:11px}
 }
-/* retrato / estreito */
+.sys{display:flex;flex-direction:column;gap:8px}
+/* retrato / estreito: game info, then FPS (the chart takes the spare height), then the PC meters in two columns.
+   Each section clips its own overflow instead of drawing over the next one. */
 @container (max-width:560px){
-  .root{grid-template-columns:1fr;grid-template-rows:auto auto 1fr auto;gap:10px;overflow:hidden}
-  .cover{max-height:22cqh}
-  .fps{font-size:clamp(48px,12cqh,96px)}
-  .chart{min-height:70px}
+  .root{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto;gap:10px;overflow:hidden}
+  .root>.col{overflow:hidden}
+  .root>.col:first-child{display:grid;grid-template-columns:38% minmax(0,1fr);column-gap:12px;row-gap:4px;align-content:start}
+  .root>.col:first-child>*{grid-column:2}
+  .root>.col:first-child>.cover{grid-column:1;grid-row:1/span 9;align-self:start}
+  .timer{font-size:clamp(22px,6cqh,34px)}
+  .fps{font-size:clamp(44px,11cqh,96px)}
+  .chart{min-height:50px}
+  .root>.col:last-child{display:grid;grid-template-columns:1fr 1fr;column-gap:14px;align-items:start}
+  .root>.col:last-child>.sep{display:none}
+  .meter{grid-template-columns:3.2em 1fr auto;gap:6px;font-size:11.5px}
+  .meter b{min-width:0}
   .hideN{display:none}
-  .has-game-picker .root{grid-template-rows:auto minmax(200px,1fr) auto;overflow:auto}
+}
+/* retrato baixo: drop the cover and the 7-day list (recent sessions already show each game's time) */
+@container (max-width:560px) and (max-height:520px){
+  .root>.col:first-child>.cover{display:none}
+  .wkl,.wkl+.sep{display:none}
+  .root>.col:first-child>*{grid-column:1/-1}
+}
+/* very short widget: only the game and its FPS (or today's time); the PC meters go away */
+@container (max-width:560px) and (max-height:340px){
+  .root{grid-template-rows:auto minmax(0,1fr);gap:6px}
+  .root>.col:last-child{display:none}
+  .root>.col:first-child{display:flex;flex-direction:row;align-items:baseline;gap:10px}
+  .root>.col:first-child>*{display:none}
+  .root>.col:first-child>.name{display:block;flex:1;min-width:0;font-size:15px;white-space:nowrap;text-overflow:ellipsis}
+  .root>.col:first-child>.timer{display:block;font-size:17px}
+  .root>.col:nth-child(2){gap:5px}
+  .root.play>.col:nth-child(2)>.lbl{display:none}
+  .fps{font-size:clamp(34px,26cqh,72px)}
+  .fpsbox{flex:none}
+  .kpis{flex:none}
+  .k{padding:3px 6px}
+  .k .v{font-size:15px}
+  .chart{min-height:0}
+  .big{font-size:clamp(24px,22cqh,44px)}
+  .root>.col:nth-child(2)>.sep,.root>.col:nth-child(2)>.list{display:none}
+}
+@container (max-width:560px) and (max-height:130px){
+  #game-picker{padding:2px 2px 0}
+  .game-choice{min-height:25px;padding:2px 6px}
+  .kpis{display:none}
+}
+/* one grid row: the game's name and the FPS (or today's time) side by side */
+@container (max-width:560px) and (max-height:80px){
+  .root{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);align-items:center;gap:10px}
+  .root>.col:first-child>.timer{display:none}
+  .root>.col:nth-child(2)>*{display:none}
+  .root>.col:nth-child(2)>.fpsbox{display:flex}
+  .root>.col:nth-child(2)>.big{display:block}
+  .root>.col:nth-child(2)>.fpsbox>.sub{display:none}
+  .fps,.big{font-size:clamp(18px,75cqh,34px)}
+  .fpsu{font-size:11px}
+}
+/* very narrow widget: one thing per line, and no PC meters (their numbers would run into the labels) */
+@container (max-width:230px){
+  .root{grid-template-rows:auto minmax(0,1fr)}
+  .root>.col:last-child{display:none}
+  .root>.col:first-child{display:flex;flex-direction:column;align-items:stretch;gap:4px}
+  .root>.col:first-child>.tags,.root>.col:first-child>.sub{display:none}
+  .root>.col:first-child>.name{flex:none;display:-webkit-box;white-space:normal;font-size:clamp(12px,13cqw,17px)}
+  .timer,.root>.col:first-child>.timer{font-size:clamp(16px,22cqw,30px)}
+  .kpis{grid-template-columns:1fr 1fr;flex:none}
+  .k{padding:4px 5px}
+  .k .v{font-size:14px}
+  .k .l{font-size:8.5px;letter-spacing:0;overflow:hidden}
+  .fps{font-size:clamp(26px,30cqw,56px)}
+  .fpsu{font-size:12px}
+  .fpsbox{gap:4px;flex:none}
+  .fpsbox>.sub{display:none}
+  .big{font-size:clamp(18px,18cqw,34px)}
+  .row.th{grid-template-columns:auto minmax(0,1fr)}
+  .row .d{display:none}
+  .wk{grid-template-columns:minmax(0,1fr) auto}
+  .wk>.bar{display:none}
 }
 </style>
 <div class="games-shell">
@@ -128,14 +204,21 @@ function chart(cv, hist) {
   var w = cv.clientWidth, h = cv.clientHeight, dpr = window.devicePixelRatio || 1;
   if (!w || !h) return; cv.width = w * dpr; cv.height = h * dpr;
   var g = cv.getContext('2d'); g.scale(dpr, dpr);
-  var n = 120, max = Math.max(60, Math.max.apply(null, hist.concat([1])) * 1.1);
-  // linhas de referência 30 / 60 / 144
+  // scale from the 98th percentile, so a single spike (a loading screen at 400 fps) does not flatten the line;
+  // the spike itself is clipped at the top
+  var n = 120, srt = hist.slice().sort(function (a, b) { return a - b; });
+  var max = Math.max(60, (srt.length ? srt[Math.floor((srt.length - 1) * .98)] : 1) * 1.1);
+  // reference lines 30 / 60 / 120 / 144 / 240, skipping any whose label would be clipped at the top
+  // or run into the one below it (short charts, tall scales)
   g.font = '10px Roboto, sans-serif'; g.fillStyle = '#5b6472'; g.strokeStyle = '#232a3a'; g.lineWidth = 1;
+  var lastY = Infinity;
   [30, 60, 120, 144, 240].forEach(function (r) {
-    if (r > max) return;
-    var y = h - r / max * (h - 4);
+    if (r > max || h < 12) return;
+    var y = h - r / max * (h - 4), labelY = Math.max(10, y - 2);
+    if (lastY - labelY < 12) return;
+    lastY = labelY;
     g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
-    g.fillText(r, 2, Math.max(10, y - 2));
+    g.fillText(r, 2, labelY);
   });
   if (hist.length < 2) return;
   var x0 = w - (hist.length - 1) / (n - 1) * w;
@@ -146,32 +229,39 @@ function chart(cv, hist) {
   g.lineTo(w, h); g.lineTo(x0, h); g.closePath(); g.fillStyle = grad; g.fill();
 }
 function sysCol(d) {
-  var c = el('div', 'col'), pc = S && S.pc, gpu = pc && (pc.gpu || (pc.gpus || [])[0]);
+  var col = el('div', 'col'), c = el('div', 'sys'), pc = S && S.pc, gpu = pc && (pc.gpu || (pc.gpus || [])[0]);
   c.append(el('div', 'lbl', 'GPU' + (gpu && gpu.name ? ' · ' + gpu.name.replace(/NVIDIA |GeForce |Laptop GPU/g, '').trim() : '')));
   c.append(meter(T('use'), gpu && gpu.util, 100, gpu && Math.round(gpu.util) + '%'));
   c.append(meter(T('temp'), gpu && gpu.temp, gpu && gpu.tempMax || 95, gpu && Math.round(gpu.temp) + ' °C', gpu && gpu.temp >= 85 ? '#f87171' : gpu && gpu.temp >= 75 ? '#fbbf24' : '#4ade80'));
   c.append(meter('VRAM', gpu && gpu.vramUsed, gpu && gpu.vramTotal || 1, gpu && nf1.format(gpu.vramUsed) + '/' + (gpu.vramTotal ? Math.round(gpu.vramTotal) : '?') + ' GB'));
+  if (d && d.on && d.gpu != null) c.append(meter(T('game'), d.gpu, 100, Math.round(d.gpu) + '%'));
   if (gpu && gpu.power != null) c.append(meter(T('power'), gpu.power, gpu.powerLimit || 130, Math.round(gpu.power) + ' W'));
-  c.append(el('div', 'sep'));
+  col.append(c, el('div', 'sep')); c = el('div', 'sys');
   c.append(el('div', 'lbl', T('cpumem')));
   c.append(meter('CPU', pc && pc.cpu, 100, pc && Math.round(pc.cpu) + '%'));
   if (d && d.on) c.append(meter(T('game'), d.cpu, 100, Math.round(d.cpu) + '%'));
   c.append(meter('RAM', pc && pc.ramUsedGb, pc && pc.ramTotalGb || 1, pc && nf1.format(pc.ramUsedGb) + '/' + Math.round(pc.ramTotalGb) + ' GB'));
   if (d && d.on && d.ram) c.append(meter(T('game'), d.ram, pc && pc.ramTotalGb || 16, nf1.format(d.ram) + ' GB'));
-  return c;
+  col.append(c); return col;
 }
 function weekList(d, hideTitle) {
-  var c = el('div', 'list'), w = d.week || [];
+  var c = el('div', 'list wkl'), w = d.week || [];
   if (!hideTitle) c.append(el('div', 'lbl', T('week')));
   if (!w.length) c.append(el('div', 'sub', T('nothing')));
   var top = w.length ? w[0].sec : 1;
   w.forEach(function (x) { var r = el('div', 'wk'), b = el('span', 'bar'), i = el('i'); i.style.setProperty('--v', x.sec / top); b.append(i); r.append(el('span', 'n', x.n), b, el('span', 'd', hm(x.sec))); c.append(r); });
   return c;
 }
+function thumb(s) {
+  // the game's icon; sessions from before icons were kept fall back to the cover, then to a controller
+  var t = el('span', 'thumb'), src = s.icon || s.img;
+  if (src) { var i = el('img', s.icon ? null : 'art'); i.src = src; i.onerror = function () { t.replaceChildren('🎮'); }; t.append(i); } else t.append('🎮');
+  return t;
+}
 function recentList(d) {
   var c = el('div', 'list'); c.append(el('div', 'lbl', T('recent')));
   var r = d.recent || []; if (!r.length) c.append(el('div', 'sub', T('noSess')));
-  r.forEach(function (s) { var row = el('div', 'row'); row.append(el('span', 'n', s.n), el('span', 'd', hm(s.sec) + (s.avg ? ' · ' + s.avg + ' fps' : '') + ' · ' + ago(s.start))); c.append(row); });
+  r.forEach(function (s) { var row = el('div', 'row th'); row.append(thumb(s), el('span', 'n', s.n), el('span', 'd', hm(s.sec) + (s.avg ? ' · ' + s.avg + ' fps' : '') + ' · ' + ago(s.start))); c.append(row); });
   return c;
 }
 function renderPicker(games, displayedId) {
@@ -219,6 +309,7 @@ function render(force) {
     d = Object.assign({ on: true, g: pinned.g, front: false, today: d.today }, pinned.live);
   }
   root.replaceChildren();
+  root.classList.toggle('play', !!(d.on && !stale));
   if (d.on && !stale) {
     var g = d.g;
     var a = el('div', 'col');
@@ -244,7 +335,7 @@ function render(force) {
     var l = el('div', 'col');
     l.append(el('div', 'lbl acc', 'Games'));
     if (d.last) {
-      l.append(cover({ img: d.last.img, icon: null }), el('div', 'name', d.last.n));
+      l.append(cover({ img: d.last.img, icon: d.lastIcon }), el('div', 'name', d.last.n));
       l.append(el('div', 'sub', T('lastSess') + hm(d.last.sec) + ' · ' + ago(d.last.start)));
       if (d.last.avg) l.append(el('div', 'sub', T('avgFps') + Math.round(d.last.avg) + ' fps · 1% low ' + Math.round(d.last.low1)));
     } else l.append(el('div', 'idle', T('open')));

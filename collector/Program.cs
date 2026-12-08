@@ -90,6 +90,68 @@ static class Program
 }
 
 // ------------------------------------------------------------------------------------------------ real-time ETW
+/// <summary>GPU use of one process as Task Manager shows it: the "GPU Engine" performance counters (read locally, nothing is
+/// sent anywhere), summed per engine type, the busiest type wins.</summary>
+static class GpuUse
+{
+    static IntPtr _query, _counter;
+    static bool _failed;
+
+    /// <summary>Percent, or null when the counters are not available (and on the very first sample).</summary>
+    public static Dictionary<int, double>? Sample()
+    {
+        if (_failed) return null;
+        try
+        {
+            if (_query == IntPtr.Zero)
+            {
+                if (PdhOpenQueryW(null, IntPtr.Zero, out _query) != 0
+                    || PdhAddEnglishCounterW(_query, @"\GPU Engine(*)\Utilization Percentage", IntPtr.Zero, out _counter) != 0)
+                { _failed = true; Program.Log("GPU per process: performance counters not available"); return null; }
+                PdhCollectQueryData(_query); // rate counter: the first sample only sets the baseline
+                return null;
+            }
+            if (PdhCollectQueryData(_query) != 0) return null;
+            uint size = 0;
+            if (PdhGetFormattedCounterArrayW(_counter, Fmt, ref size, out _, IntPtr.Zero) != PdhMoreData || size == 0) return null;
+            var buf = Marshal.AllocHGlobal((int)size);
+            try
+            {
+                if (PdhGetFormattedCounterArrayW(_counter, Fmt, ref size, out uint n, buf) != 0) return null;
+                var byType = new Dictionary<(int Pid, string Engine), double>();
+                int itemSize = Marshal.SizeOf<PdhItem>();
+                for (int i = 0; i < n; i++)
+                {
+                    var it = Marshal.PtrToStructure<PdhItem>(buf + i * itemSize);
+                    if (it.Status > 1) continue; // 0 = valid, 1 = new data
+                    string name = Marshal.PtrToStringUni(it.Name) ?? "";
+                    if (!name.StartsWith("pid_", StringComparison.Ordinal)) continue;
+                    int end = name.IndexOf('_', 4);
+                    if (end < 0 || !int.TryParse(name.AsSpan(4, end - 4), out int pid)) continue;
+                    int k = name.IndexOf("engtype_", StringComparison.Ordinal);
+                    string type = k >= 0 ? name[(k + 8)..] : "";
+                    var key = (pid, type);
+                    byType[key] = byType.GetValueOrDefault(key) + it.Value;
+                }
+                var usage = new Dictionary<int, double>();
+                foreach (var (key, percent) in byType)
+                    usage[key.Pid] = Math.Max(usage.GetValueOrDefault(key.Pid), Math.Min(100, percent));
+                return usage;
+            }
+            finally { Marshal.FreeHGlobal(buf); }
+        }
+        catch (Exception ex) { _failed = true; Program.Log("GPU per process: " + ex.Message); return null; }
+    }
+
+    const uint Fmt = 0x200 | 0x8000; // PDH_FMT_DOUBLE | PDH_FMT_NOCAP100
+    const uint PdhMoreData = 0x800007D2;
+    [StructLayout(LayoutKind.Sequential)] struct PdhItem { public IntPtr Name; public uint Status; public double Value; }
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhOpenQueryW(string? source, IntPtr user, out IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhAddEnglishCounterW(IntPtr query, string path, IntPtr user, out IntPtr counter);
+    [DllImport("pdh.dll")] static extern uint PdhCollectQueryData(IntPtr query);
+    [DllImport("pdh.dll", CharSet = CharSet.Unicode)] static extern uint PdhGetFormattedCounterArrayW(IntPtr counter, uint format, ref uint size, out uint count, IntPtr items);
+}
+
 static unsafe class Etw
 {
     static readonly Guid DXGI = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
@@ -381,13 +443,13 @@ sealed class GameStats
         catch (System.ComponentModel.Win32Exception) { }
     }
 
-    public LiveStats Read()
+    public LiveStats Read(double? gpu)
     {
         var recentMs = _recent.SelectMany(r => r.ms).OrderByDescending(x => x).ToList();
         double ft = _sample.FrameMs is { Count: > 0 } ? _sample.FrameMs.Average() : 0;
         return new LiveStats(Math.Round(_fps), Math.Round(ft, 1), Math.Round(LowPct(recentMs, 0.01)),
             Math.Round(LowPct(recentMs, 0.001)), Math.Round(Average), Math.Round(Low1Buckets()),
-            Math.Round(_maxFps), Math.Round(_minFps), _sample.Source, _fpsHist, Math.Round(_cpuPct), Math.Round(_ramGb, 2));
+            Math.Round(_maxFps), Math.Round(_minFps), _sample.Source, _fpsHist, Math.Round(_cpuPct), Math.Round(_ramGb, 2), gpu is { } usage ? Math.Round(usage) : null);
     }
 
     static double LowPct(List<double> sortedMs, double pct)
@@ -411,7 +473,7 @@ sealed class GameStats
 }
 
 sealed record LiveStats(double fps, double ft, double low1, double low01, double avg, double sLow1,
-    double max, double min, string? api, List<int> hist, double cpu, double ram);
+    double max, double min, string? api, List<int> hist, double cpu, double ram, double? gpu);
 
 sealed record Session(string n, string exe, string? appid, string store, long start, long end, int sec, double avg, double low1, string? img);
 
@@ -433,6 +495,9 @@ sealed class Tracker(int port)
     public static string? Forced;
 
     const string WallpaperEngineAppId = "431960";
+
+    // Android emulator: runs in a window, outside the game folders. ignore.txt turns it off.
+    static readonly string[] BuiltInInclude = ["MuMuNxDevice"];
 
     static readonly string[] BuiltInIgnore =
     [
@@ -466,6 +531,7 @@ sealed class Tracker(int port)
         Etw.CheckLayout();
         LoadLists();
         LoadHistory();
+        LoadIcons();
         var next = DateTime.Now;
         while (true)
         {
@@ -480,7 +546,8 @@ sealed class Tracker(int port)
     /// <summary>The list files sit next to the bin folder; the Portuguese names (incluir / ignorar / pastas) work too.</summary>
     static IEnumerable<string> ReadList(params string[] names)
     {
-        foreach (var dir in new[] { Program.AppPath(".."), Program.AppPath(".") })
+        // the data folder is the one an update never touches (the lists in the project folder come with the download)
+        foreach (var dir in new[] { Program.AppPath(".."), Program.AppPath("."), Program.DataPath(".") })
             foreach (var name in names)
             {
                 var p = Path.GetFullPath(Path.Combine(dir, name));
@@ -499,6 +566,7 @@ sealed class Tracker(int port)
         static string Exe(string t) => t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t[..^4] : t;
         foreach (var t in ReadList("ignore.txt", "ignorar.txt")) _ignore.Add(Exe(t));
         foreach (var t in ReadList("include.txt", "incluir.txt")) _include.Add(Exe(t));
+        foreach (var s in BuiltInInclude) if (!_ignore.Contains(s)) _include.Add(s);
         foreach (var s in _include) _ignore.Remove(s);
         foreach (var t in ReadList("folders.txt", "pastas.txt"))
         {
@@ -592,20 +660,22 @@ sealed class Tracker(int port)
             stats.TryGetValue((uint)g.Pid, out var sample);
             g.Stats.Update(g.Proc, sample, now, fg == g.Pid);
             if (g.AppId != null && SteamArt(g.AppId) is { } art) g.Img = art;
+            if (g.AppId != null && IsPlaceholderName(g.Name) && SteamName(g.AppId) is { } name) g.Name = name;
         }
 
         var displayed = _game ?? _games.Values.FirstOrDefault();
         if (displayed != null)
         {
             _idleCount = 0;
-            var live = displayed.Stats.Read();
+            var gpu = GpuUse.Sample();
+            var live = displayed.Stats.Read(gpu?.GetValueOrDefault(displayed.Pid));
             bool front = fg == displayed.Pid;
             FixCovers();
             int sec = _game != null ? (int)(now - _game.Start).TotalSeconds : 0;
             var background = _games.Values.Where(g => g != displayed).Select(g => new
             {
                 g = DescribeGame(g, includeIcon: false),
-                live = g.Stats.Read()
+                live = g.Stats.Read(gpu?.GetValueOrDefault(g.Pid))
             }).ToList();
             var payload = new
             {
@@ -614,7 +684,7 @@ sealed class Tracker(int port)
                 g = DescribeGame(displayed),
                 front,
                 live.fps, live.ft, live.low1, live.low01, live.avg, live.sLow1,
-                live.max, live.min, live.api, live.hist, live.cpu, live.ram,
+                live.max, live.min, live.api, live.hist, live.cpu, live.ram, live.gpu,
                 sec = _game != null ? (int?)sec : null,
                 today = TodaySec(now) + sec,
                 week = WeekTop(now, _game?.Name, sec),
@@ -634,7 +704,7 @@ sealed class Tracker(int port)
                 _lastPlayingPush = now;
             }
             if (_game != null && (now - _lastSave).TotalSeconds >= 60) { SaveCurrent(now); _lastSave = now; }
-            if (Program.ConsoleOn) Program.Log($"{displayed.Name}: {live.fps:0} fps ({live.api}) ft {live.ft:0.0} ms, 1% {live.low1:0}, avg {live.avg:0}, {(front ? "front" : "background")}, cpu {live.cpu:0}%");
+            if (Program.ConsoleOn) Program.Log($"{displayed.Name}: {live.fps:0} fps ({live.api}) ft {live.ft:0.0} ms, 1% {live.low1:0}, avg {live.avg:0}, {(front ? "front" : "background")}, cpu {live.cpu:0}%, gpu {(live.gpu is { } usage ? usage.ToString("0") + "%" : "n/a")}");
         }
         else if ((now - _lastIdlePush).TotalSeconds >= 30 || _idleCount == 0)
         {
@@ -647,8 +717,9 @@ sealed class Tracker(int port)
                 err = _etwError,
                 today = TodaySec(now),
                 week = WeekTop(now, null, 0),
-                recent = Recent(),
+                recent = Recent(true),
                 last = _hist.Count > 0 ? _hist[^1] : null,
+                lastIcon = _hist.Count > 0 ? _icons.GetValueOrDefault(_hist[^1].exe) : null,
             });
         }
     }
@@ -675,7 +746,32 @@ sealed class Tracker(int port)
         return d.OrderByDescending(kv => kv.Value).Take(5).Select(kv => (object)new { n = kv.Key, sec = kv.Value }).ToArray();
     }
 
-    object[] Recent() => _hist.AsEnumerable().Reverse().Take(6).Select(s => (object)new { s.n, s.start, s.sec, avg = Math.Round(s.avg), low1 = Math.Round(s.low1), s.img }).ToArray();
+    // the recent list only shows while no game runs, so its icons go only in the idle push (keeps the per-second push small)
+    object[] Recent(bool icons = false) => _hist.AsEnumerable().Reverse().Take(6).Select(s => (object)new
+    {
+        s.n, s.start, s.sec, avg = Math.Round(s.avg), low1 = Math.Round(s.low1), s.img,
+        icon = icons ? _icons.GetValueOrDefault(s.exe) : null,
+    }).ToArray();
+
+    // ---- small game icons for the recent list (per Windows user, in %LOCALAPPDATA%\PhoneBoxGamesTab\icons.json, by exe)
+    Dictionary<string, string> _icons = new(StringComparer.OrdinalIgnoreCase);
+
+    void LoadIcons()
+    {
+        try
+        {
+            var p = Program.DataPath("icons.json");
+            if (File.Exists(p)) _icons = new(JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(p)) ?? [], StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) { Program.Log("icons: " + ex.Message); }
+    }
+
+    void RememberIcon(GameInfo g)
+    {
+        if (_icons.ContainsKey(g.Exe) || IconPng(g.Path, 40) is not { } ico) return;
+        _icons[g.Exe] = ico;
+        try { File.WriteAllText(Program.DataPath("icons.json"), JsonSerializer.Serialize(_icons)); } catch { }
+    }
 
     // ---- session
     void DetectGame(int pid, IntPtr foregroundWindow, DateTime now)
@@ -718,6 +814,7 @@ sealed class Tracker(int port)
         _game = g;
         g.Start = now;
         g.Stats.ResetSession();
+        RememberIcon(g);
         _lastSave = now;
         Program.Log($"game: {g.Name} ({g.Store}{(g.AppId != null ? " " + g.AppId : "")}) pid {g.Pid} {g.Path}");
     }
@@ -826,6 +923,7 @@ sealed class Tracker(int port)
             {
                 g.Store = "Steam"; g.AppId = s.Value.appid; g.Name = s.Value.name;
                 g.Img = SteamArt(g.AppId) ?? OldSteamCover + g.AppId + "/header.jpg"; // Tick replaces it once the store answers
+                if (IsPlaceholderName(g.Name)) g.Name = SteamName(g.AppId) ?? g.Name; // same for the name
                 g.SteamMin = SteamPlaytime(g.AppId);
             }
             else g.Name = dir;
@@ -857,18 +955,31 @@ sealed class Tracker(int port)
         }
     }
 
-    // ---- Steam covers: newer games keep the image under a hashed path, so the old fixed URL returns 404; the right URL
-    // comes from the public store API, in the background (sends only the app ID, README > Privacy)
+    // ---- Steam covers and names: newer games keep the image under a hashed path, so the old fixed URL returns 404; and a
+    // manifest Steam has not filled in yet says "appid_<n>" instead of the name. Both come from one call to the public
+    // store API, in the background (sends only the app ID, README > Privacy)
     const string OldSteamCover = "https://cdn.cloudflare.steamstatic.com/steam/apps/";
-    static readonly Dictionary<string, (string? img, DateTime retry)> _steamArt = [];
+    static readonly Dictionary<string, (string? img, string? name, DateTime retry)> _steamArt = [];
 
-    /// <summary>The official cover URL, or null while the lookup has not finished (network error: retried after 10 min).</summary>
-    static string? SteamArt(string appid)
+    static bool IsPlaceholderName(string? n) => string.IsNullOrEmpty(n) || Regex.IsMatch(n, @"^appid_\d+$");
+
+    static readonly Dictionary<string, int> _steamAttempts = [];
+
+    /// <summary>The official cover URL, or null while the lookup has not finished (network error: retried after 30 s,
+    /// doubling on each failure up to 10 min).</summary>
+    static string? SteamArt(string appid) => SteamStore(appid).img;
+
+    /// <summary>The game's name in the store, or null while the lookup has not finished.</summary>
+    static string? SteamName(string appid) => SteamStore(appid).name;
+
+    static (string? img, string? name) SteamStore(string appid)
     {
         lock (_steamArt)
         {
-            if (_steamArt.TryGetValue(appid, out var c) && (c.img != null || DateTime.Now < c.retry)) return c.img;
-            _steamArt[appid] = (null, DateTime.Now.AddMinutes(10));
+            if (_steamArt.TryGetValue(appid, out var c) && (c.retry == DateTime.MaxValue || DateTime.Now < c.retry)) return (c.img, c.name);
+            int n = _steamAttempts.GetValueOrDefault(appid);
+            _steamAttempts[appid] = n + 1;
+            _steamArt[appid] = (null, null, DateTime.Now.AddSeconds(Math.Min(600, 30 << Math.Min(n, 5))));
         }
         _ = Task.Run(() =>
         {
@@ -876,25 +987,35 @@ sealed class Tracker(int port)
             {
                 using var doc = JsonDocument.Parse(_web.GetStringAsync($"https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic").Result);
                 var r = doc.RootElement.GetProperty(appid);
-                string? img = r.GetProperty("success").GetBoolean() ? r.GetProperty("data").GetProperty("header_image").GetString() : null;
-                Program.Log($"Steam: cover {appid} -> {img ?? "none in the store"}");
-                lock (_steamArt) _steamArt[appid] = (img, DateTime.MaxValue);
+                string? img = null, name = null;
+                if (r.GetProperty("success").GetBoolean())
+                {
+                    var d = r.GetProperty("data");
+                    img = d.TryGetProperty("header_image", out var hi) ? hi.GetString() : null;
+                    name = d.TryGetProperty("name", out var nm) ? nm.GetString()?.Trim() : null;
+                    if (string.IsNullOrEmpty(name)) name = null;
+                }
+                Program.Log($"Steam: {appid} -> {name ?? "no name"}, {img ?? "no cover in the store"}");
+                lock (_steamArt) _steamArt[appid] = (img, name, DateTime.MaxValue);
             }
-            catch (Exception ex) { Program.Log($"Steam: cover {appid}: {ex.Message}"); }
+            catch (Exception ex) { Program.Log($"Steam: {appid}: {ex.Message}"); }
         });
-        return null;
+        return (null, null);
     }
 
-    /// <summary>Replaces the old fixed URL in the sessions the tab shows (the last 6).</summary>
+    /// <summary>Replaces the old fixed cover URL in the sessions the tab shows (the last 6) and the placeholder name
+    /// "appid_&lt;n&gt;" with the store's in the whole history (the week totals group by name).</summary>
     void FixCovers()
     {
         bool changed = false;
-        for (int i = Math.Max(0, _hist.Count - 6); i < _hist.Count; i++)
+        for (int i = 0; i < _hist.Count; i++)
         {
             var s = _hist[i];
-            if (s.appid == null || s.img?.StartsWith(OldSteamCover, StringComparison.Ordinal) != true) continue;
-            if (SteamArt(s.appid) is not { } img) continue;
-            _hist[i] = s with { img = img }; changed = true;
+            if (s.appid == null) continue;
+            if (IsPlaceholderName(s.n) && SteamName(s.appid) is { } name) { s = s with { n = name }; changed = true; }
+            if (i >= _hist.Count - 6 && s.img?.StartsWith(OldSteamCover, StringComparison.Ordinal) == true
+                && SteamArt(s.appid) is { } img) { s = s with { img = img }; changed = true; }
+            _hist[i] = s;
         }
         if (changed) SaveHistory();
     }
@@ -1042,7 +1163,7 @@ sealed class Tracker(int port)
         return null;
     }
 
-    static string? IconPng(string path)
+    static string? IconPng(string path, int px = 64)
     {
         try
         {
@@ -1061,9 +1182,9 @@ sealed class Tracker(int port)
             }
             if (bmp == null) return null;
             using (bmp)
-            using (var small = new Bitmap(64, 64))
+            using (var small = new Bitmap(px, px))
             {
-                using (var gr = Graphics.FromImage(small)) { gr.InterpolationMode = InterpolationMode.HighQualityBicubic; gr.DrawImage(bmp, 0, 0, 64, 64); }
+                using (var gr = Graphics.FromImage(small)) { gr.InterpolationMode = InterpolationMode.HighQualityBicubic; gr.DrawImage(bmp, 0, 0, px, px); }
                 using var ms = new MemoryStream();
                 small.Save(ms, ImageFormat.Png);
                 return "data:image/png;base64," + Convert.ToBase64String(ms.ToArray());
