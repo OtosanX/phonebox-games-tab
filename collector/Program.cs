@@ -846,7 +846,10 @@ sealed class Tracker(int port)
 
     static bool IsPlaceholderName(string? n) => string.IsNullOrEmpty(n) || Regex.IsMatch(n, @"^appid_\d+$");
 
-    /// <summary>The official cover URL, or null while the lookup has not finished (network error: retried after 10 min).</summary>
+    static readonly Dictionary<string, int> _steamAttempts = [];
+
+    /// <summary>The official cover URL, or null while the lookup has not finished (network error: retried after 30 s,
+    /// doubling on each failure up to 10 min).</summary>
     static string? SteamArt(string appid) => SteamStore(appid).img;
 
     /// <summary>The game's name in the store, or null while the lookup has not finished.</summary>
@@ -857,7 +860,9 @@ sealed class Tracker(int port)
         lock (_steamArt)
         {
             if (_steamArt.TryGetValue(appid, out var c) && (c.retry == DateTime.MaxValue || DateTime.Now < c.retry)) return (c.img, c.name);
-            _steamArt[appid] = (null, null, DateTime.Now.AddMinutes(10));
+            int n = _steamAttempts.GetValueOrDefault(appid);
+            _steamAttempts[appid] = n + 1;
+            _steamArt[appid] = (null, null, DateTime.Now.AddSeconds(Math.Min(600, 30 << Math.Min(n, 5))));
         }
         _ = Task.Run(() =>
         {
