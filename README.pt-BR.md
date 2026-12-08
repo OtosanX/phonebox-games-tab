@@ -72,6 +72,11 @@ A cada segundo o coletor olha a janela em primeiro plano. Esse programa vira o j
 6. Tela cheia: uma janela que cobre o monitor inteiro.
 
 Navegadores, Discord, Teams, Wallpaper Engine, launchers e programas parecidos já são ignorados por uma lista interna.
+O MuMu Player (`MuMuNxDevice`) conta como jogo sem configurar nada; coloque-o no `ignore.txt` para desligar isso.
+
+**Para não perder suas listas ao atualizar:** os três arquivos também podem ficar em `%LOCALAPPDATA%\PhoneBoxGamesTab`
+(crie-os lá). Baixar uma versão nova substitui os da pasta do projeto, mas nunca esses. Os dois lugares são lidos.
+
 Um item por linha, `#` começa um comentário, `.exe` é opcional. As listas são lidas quando o coletor inicia, então
 reinicie-o depois de editar:
 

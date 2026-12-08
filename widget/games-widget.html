@@ -69,6 +69,61 @@ body{box-sizing:border-box;padding:10px 14px;container-type:size;font-variant-nu
   .wkl,.wkl+.sep{display:none}
   .root>.col:first-child>*{grid-column:1/-1}
 }
+/* very short widget: only the game and its FPS (or today's time); the PC meters go away */
+@container (max-width:560px) and (max-height:340px){
+  .root{grid-template-rows:auto minmax(0,1fr);gap:6px}
+  .root>.col:last-child{display:none}
+  .root>.col:first-child{display:flex;flex-direction:row;align-items:baseline;gap:10px}
+  .root>.col:first-child>*{display:none}
+  .root>.col:first-child>.name{display:block;flex:1;min-width:0;font-size:15px;white-space:nowrap;text-overflow:ellipsis}
+  .root>.col:first-child>.timer{display:block;font-size:17px}
+  .root>.col:nth-child(2){gap:5px}
+  .root.play>.col:nth-child(2)>.lbl{display:none}
+  .fps{font-size:clamp(34px,26cqh,72px)}
+  .fpsbox{flex:none}
+  .kpis{flex:none}
+  .k{padding:3px 6px}
+  .k .v{font-size:15px}
+  .chart{min-height:0}
+  .big{font-size:clamp(24px,22cqh,44px)}
+  .root>.col:nth-child(2)>.sep,.root>.col:nth-child(2)>.list{display:none}
+}
+@container (max-width:560px) and (max-height:130px){
+  .kpis{display:none}
+}
+/* one grid row: the game's name and the FPS (or today's time) side by side */
+@container (max-width:560px) and (max-height:80px){
+  .root{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:minmax(0,1fr);align-items:center;gap:10px}
+  .root>.col:first-child>.timer{display:none}
+  .root>.col:nth-child(2)>*{display:none}
+  .root>.col:nth-child(2)>.fpsbox{display:flex}
+  .root>.col:nth-child(2)>.big{display:block}
+  .root>.col:nth-child(2)>.fpsbox>.sub{display:none}
+  .fps,.big{font-size:clamp(18px,75cqh,34px)}
+  .fpsu{font-size:11px}
+}
+/* very narrow widget: one thing per line, and no PC meters (their numbers would run into the labels) */
+@container (max-width:230px){
+  .root{grid-template-rows:auto minmax(0,1fr)}
+  .root>.col:last-child{display:none}
+  .root>.col:first-child{display:flex;flex-direction:column;align-items:stretch;gap:4px}
+  .root>.col:first-child>.tags,.root>.col:first-child>.sub{display:none}
+  .root>.col:first-child>.name{flex:none;display:-webkit-box;white-space:normal;font-size:clamp(12px,13cqw,17px)}
+  .timer,.root>.col:first-child>.timer{font-size:clamp(16px,22cqw,30px)}
+  .kpis{grid-template-columns:1fr 1fr;flex:none}
+  .k{padding:4px 5px}
+  .k .v{font-size:14px}
+  .k .l{font-size:8.5px;letter-spacing:0;overflow:hidden}
+  .fps{font-size:clamp(26px,30cqw,56px)}
+  .fpsu{font-size:12px}
+  .fpsbox{gap:4px;flex:none}
+  .fpsbox>.sub{display:none}
+  .big{font-size:clamp(18px,18cqw,34px)}
+  .row.th{grid-template-columns:auto minmax(0,1fr)}
+  .row .d{display:none}
+  .wk{grid-template-columns:minmax(0,1fr) auto}
+  .wk>.bar{display:none}
+}
 </style>
 <div class="root" id="root"><div class="idle" style="grid-column:1/-1">…</div></div>
 <script>
@@ -186,6 +241,7 @@ function render(force) {
   var key = JSON.stringify([d, stale, S && S.pc, innerWidth, innerHeight]);
   if (key === lastKey && !force) return; lastKey = key;
   root.replaceChildren();
+  root.classList.toggle('play', !!(d.on && !stale));
   if (d.on && !stale) {
     var g = d.g;
     var a = el('div', 'col');

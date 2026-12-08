@@ -72,6 +72,11 @@ Every second the collector looks at the window in front. That program becomes th
 6. Fullscreen: a window that covers its whole monitor.
 
 Browsers, Discord, Teams, Wallpaper Engine, game launchers and similar programs are ignored by a built-in list.
+MuMu Player (`MuMuNxDevice`) counts as a game without any setup; add it to `ignore.txt` to turn that off.
+
+**Keeping your lists across updates:** the three files can also live in `%LOCALAPPDATA%\PhoneBoxGamesTab` (create them
+there). Downloading a new version replaces the ones in the project folder, but never those. Both places are read.
+
 One entry per line, `#` starts a comment, `.exe` is optional. The lists are read when the collector starts, so restart
 it after editing:
 

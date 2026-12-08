@@ -391,6 +391,9 @@ sealed class Tracker(int port)
 
     const string WallpaperEngineAppId = "431960";
 
+    // Android emulator: runs in a window, outside the game folders. ignore.txt turns it off.
+    static readonly string[] BuiltInInclude = ["MuMuNxDevice"];
+
     static readonly string[] BuiltInIgnore =
     [
         "explorer", "dwm", "chrome", "msedge", "firefox", "brave", "opera", "opera_gx", "vivaldi", "arc", "discord", "teams", "ms-teams",
@@ -438,7 +441,8 @@ sealed class Tracker(int port)
     /// <summary>The list files sit next to the bin folder; the Portuguese names (incluir / ignorar / pastas) work too.</summary>
     static IEnumerable<string> ReadList(params string[] names)
     {
-        foreach (var dir in new[] { Program.AppPath(".."), Program.AppPath(".") })
+        // the data folder is the one an update never touches (the lists in the project folder come with the download)
+        foreach (var dir in new[] { Program.AppPath(".."), Program.AppPath("."), Program.DataPath(".") })
             foreach (var name in names)
             {
                 var p = Path.GetFullPath(Path.Combine(dir, name));
@@ -457,6 +461,7 @@ sealed class Tracker(int port)
         static string Exe(string t) => t.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? t[..^4] : t;
         foreach (var t in ReadList("ignore.txt", "ignorar.txt")) _ignore.Add(Exe(t));
         foreach (var t in ReadList("include.txt", "incluir.txt")) _include.Add(Exe(t));
+        foreach (var s in BuiltInInclude) if (!_ignore.Contains(s)) _include.Add(s);
         foreach (var s in _include) _ignore.Remove(s);
         foreach (var t in ReadList("folders.txt", "pastas.txt"))
         {
