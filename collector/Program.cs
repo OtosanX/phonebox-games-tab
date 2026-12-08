@@ -584,6 +584,9 @@ sealed class Tracker(int port)
             StartSession(foreground, now);
         }
 
+        // Background games stay available in the picker without keeping the game-running rule active.
+        if (_game == null && _lastPlayingPush != DateTime.MinValue) ClearPlaying();
+
         foreach (var g in _games.Values)
         {
             stats.TryGetValue((uint)g.Pid, out var sample);
@@ -625,7 +628,7 @@ sealed class Tracker(int port)
                 json = JsonSerializer.Serialize(payload);
             }
             PushJson("game", json);
-            if ((_game != null || _lastPlayingPush != DateTime.MinValue) && (now - _lastPlayingPush).TotalSeconds >= 5)
+            if (_game != null && (now - _lastPlayingPush).TotalSeconds >= 5)
             {
                 Push("playing", true, 15);
                 _lastPlayingPush = now;
@@ -635,7 +638,6 @@ sealed class Tracker(int port)
         }
         else if ((now - _lastIdlePush).TotalSeconds >= 30 || _idleCount == 0)
         {
-            if (_idleCount == 0 && _lastPlayingPush != DateTime.MinValue) ClearPlaying();
             _lastIdlePush = now; _idleCount++;
             FixCovers();
             Push("game", new

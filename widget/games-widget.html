@@ -131,7 +131,12 @@ function chart(cv, hist) {
   var n = 120, max = Math.max(60, Math.max.apply(null, hist.concat([1])) * 1.1);
   // linhas de referência 30 / 60 / 144
   g.font = '10px Roboto, sans-serif'; g.fillStyle = '#5b6472'; g.strokeStyle = '#232a3a'; g.lineWidth = 1;
-  [30, 60, 120, 144, 240].forEach(function (r) { if (r > max) return; var y = h - r / max * (h - 4); g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); g.fillText(r, 2, y - 2); });
+  [30, 60, 120, 144, 240].forEach(function (r) {
+    if (r > max) return;
+    var y = h - r / max * (h - 4);
+    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    g.fillText(r, 2, Math.max(10, y - 2));
+  });
   if (hist.length < 2) return;
   var x0 = w - (hist.length - 1) / (n - 1) * w;
   var grad = g.createLinearGradient(0, 0, 0, h); grad.addColorStop(0, 'rgba(167,139,250,.35)'); grad.addColorStop(1, 'rgba(167,139,250,0)');
